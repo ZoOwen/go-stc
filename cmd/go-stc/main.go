@@ -4,24 +4,40 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/zoowen/go-stc/internal/generator"
 )
 
 const usage = `go-stc: generator REST API Go (Gin + MySQL + JWT)
 
-Bikin project baru (register, login, /me):
-  go-stc new <nama> [-module github.com/user/nama]
+Cara gampang, tinggal jawab pertanyaan:
+  go-stc new          bikin project baru (register, login, /me)
+  go-stc crud         nambah CRUD, jalanin di dalam folder project
 
-Nambah CRUD, jalanin di dalam folder project hasil generate:
+Cara satu baris:
+  go-stc new <nama> [-module github.com/user/nama]
   go-stc crud <resource> <field:tipe>...
 
-Tipe field: string, text, int, float, bool
+Tipe field:
+  string   teks pendek, maks 255 huruf
+  text     teks panjang
+  int      angka bulat
+  float    angka desimal
+  bool     true / false
+  ref      relasi ke resource lain, format: ref=<resource>
+
+Tambahan:
+  price:int?                        tanda ? artinya boleh kosong
+  category:ref=categories           category nggak bisa dihapus selama dipakai
+  category:ref=categories:cascade   category dihapus, datanya ikut kehapus
+  category:ref?=categories:setnull  category dihapus, datanya jadi kosong
 
 Contoh:
   go-stc new toko-api
   cd toko-api
-  go-stc crud products name:string price:int stock:int
+  go-stc crud categories name:string
+  go-stc crud products name:string price:int description:text? category:ref=categories
 `
 
 func main() {
@@ -60,7 +76,10 @@ func runNew(args []string) error {
 		}
 	}
 	if name == "" {
-		return fmt.Errorf("nama project wajib diisi, contoh: go-stc new toko-api")
+		var err error
+		if name, *module, err = newPrompt(os.Stdin, os.Stdout).askProject(*module); err != nil {
+			return err
+		}
 	}
 	if *module == "" {
 		*module = name
@@ -69,24 +88,46 @@ func runNew(args []string) error {
 	if err := generator.NewProject(name, name, *module); err != nil {
 		return err
 	}
-	fmt.Printf(`Project %[1]s jadi. File .env udah diisi password DB dan JWT_SECRET acak.
+	fmt.Printf(`
+Project %[1]s jadi. File .env udah diisi password DB dan JWT_SECRET acak.
 
 Selanjutnya:
   cd %[1]s
-  go-stc crud products name:string price:int stock:int   (opsional)
+  go-stc crud                    (opsional, nambah CRUD)
   docker compose up -d --build
 `, name)
 	return nil
 }
 
 func runCrud(args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("format: go-stc crud <resource> <field:tipe>..., contoh: go-stc crud products name:string price:int")
-	}
-	res, err := generator.AddCRUD(".", args[0], args[1:])
+	project, err := generator.Open(".")
 	if err != nil {
 		return err
 	}
+
+	var name string
+	var specs []string
+	if len(args) > 0 {
+		name, specs = args[0], args[1:]
+	}
+	interactive := len(specs) == 0
+	if interactive {
+		var ok bool
+		name, specs, ok, err = newPrompt(os.Stdin, os.Stdout).askCRUD(project, name)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fmt.Println("Dibatalin, nggak ada file yang dibikin.")
+			return nil
+		}
+	}
+
+	res, err := project.AddCRUD(name, specs)
+	if err != nil {
+		return err
+	}
+	fmt.Println()
 	for _, f := range res.Files {
 		fmt.Println("  +", f)
 	}
@@ -96,5 +137,8 @@ CRUD siap (butuh Bearer token): /api/v1/%s
 Migration cuma jalan otomatis waktu database pertama kali dibikin.
 Kalau database-nya udah ada, jalanin sendiri: %s
 `, res.Route, res.Migration)
+	if interactive {
+		fmt.Printf("\nVersi satu barisnya:\n  go-stc crud %s %s\n", name, strings.Join(specs, " "))
+	}
 	return nil
 }

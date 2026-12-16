@@ -20,13 +20,29 @@ var (
 	modulePath  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]*(/[A-Za-z0-9_][A-Za-z0-9._~-]*)*$`)
 )
 
-// NewProject writes the API skeleton to dir, which must not exist yet.
-func NewProject(dir, name, module string) error {
+// CheckName reports why a project name can't be used.
+func CheckName(name string) error {
 	if !projectName.MatchString(name) {
 		return fmt.Errorf("nama project %q nggak valid: pakai huruf kecil, angka, - atau _", name)
 	}
+	return nil
+}
+
+// CheckModule reports why a Go module path can't be used.
+func CheckModule(module string) error {
 	if !modulePath.MatchString(module) {
-		return fmt.Errorf("module %q nggak valid, contoh: github.com/user/%s", module, name)
+		return fmt.Errorf("module %q nggak valid, contoh: github.com/user/toko-api", module)
+	}
+	return nil
+}
+
+// NewProject writes the API skeleton to dir, which must not exist yet.
+func NewProject(dir, name, module string) error {
+	if err := CheckName(name); err != nil {
+		return err
+	}
+	if err := CheckModule(module); err != nil {
+		return err
 	}
 
 	files, err := skeletonFiles(name, module)

@@ -6,7 +6,7 @@ type {{.Type}} struct {
 	ID int64 `json:"id"`
 	UserID int64 `json:"user_id"`
 {{- range .Fields}}
-	{{.Name}} {{.Go}} `json:"{{.Column}}"`
+	{{.Name}} {{.ModelType}} `json:"{{.Column}}"`
 {{- end}}
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -15,6 +15,6 @@ type {{.Type}} struct {
 // {{.Type}}Request is the body for both create and update.
 type {{.Type}}Request struct {
 {{- range .Fields}}
-	{{.Name}} {{if .Pointer}}*{{end}}{{.Go}} `json:"{{.Column}}" binding:"{{.Binding}}"`
+	{{.Name}} {{.RequestType}} `json:"{{.Column}}" binding:"{{.Binding}}"`
 {{- end}}
 }

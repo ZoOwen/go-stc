@@ -103,6 +103,9 @@ func (r *{{.Var}}Repository) Update(ctx context.Context, item *model.{{.Type}}) 
 
 func (r *{{.Var}}Repository) Delete(ctx context.Context, userID, id int64) error {
 	res, err := r.db.ExecContext(ctx, "DELETE FROM `{{.Table}}` WHERE `id` = ? AND `user_id` = ?", id, userID)
+	if isMySQLError(err, mysqlRowIsReferenced) {
+		return ErrInUse
+	}
 	if err != nil {
 		return fmt.Errorf("delete {{.Label}}: %w", err)
 	}

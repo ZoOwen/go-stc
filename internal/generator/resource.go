@@ -7,17 +7,24 @@ import (
 	"strings"
 )
 
+const (
+	refType            = "ref"
+	maxMySQLIdentifier = 64
+)
+
 var (
 	identifier = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
 	fieldTypes = map[string]fieldType{
-		"string": {Go: "string", SQL: "VARCHAR(255)", Binding: "required,max=255"},
-		"text":   {Go: "string", SQL: "TEXT", Binding: "required,max=16000"},
-		// Pointers let "required" accept 0 and false.
-		"int":   {Go: "int64", SQL: "BIGINT", Binding: "required", Pointer: true},
-		"float": {Go: "float64", SQL: "DOUBLE", Binding: "required", Pointer: true},
-		"bool":  {Go: "bool", SQL: "BOOLEAN", Binding: "required", Pointer: true},
+		"string": {Go: "string", SQL: "VARCHAR(255)", Rule: "max=255"},
+		"text":   {Go: "string", SQL: "TEXT", Rule: "max=16000"},
+		"int":    {Go: "int64", SQL: "BIGINT"},
+		"float":  {Go: "float64", SQL: "DOUBLE"},
+		"bool":   {Go: "bool", SQL: "BOOLEAN"},
+		refType:  {Go: "int64", SQL: "BIGINT"},
 	}
+
+	onDeleteRules = map[string]string{"restrict": "RESTRICT", "cascade": "CASCADE", "setnull": "SET NULL"}
 
 	reservedFields = map[string]bool{"id": true, "user_id": true, "created_at": true, "updated_at": true}
 	// Names whose generated code would collide with the skeleton's.
@@ -28,71 +35,185 @@ var (
 )
 
 type fieldType struct {
-	Go, SQL, Binding string
-	Pointer          bool
+	Go, SQL, Rule string
 }
 
-type field struct {
-	Column string
-	Name   string
+// Field is one parsed field spec, such as "price:int?".
+type Field struct {
+	Column   string
+	Name     string // Go name
+	Type     string // key of fieldTypes
+	Optional bool
+	Ref      *Ref // set when Type is "ref"
 	fieldType
 }
 
-type resource struct {
-	Module string
-	Type   string // OrderItem
-	Var    string // orderItem
-	Label  string // order item
-	File   string // orderitem; no underscore, so never read as _test or _GOOS
-	Table  string // order_items
-	Route  string // order-items
-	Fields []field
+// Ref describes a foreign key to another resource of the same user.
+type Ref struct {
+	Target   names
+	OnDelete string // SQL action
+	Repo     string // service field holding the target's repository
 }
 
-func parseResource(module, name string, specs []string) (resource, error) {
+// ModelType is nullable for optional fields.
+func (f Field) ModelType() string {
+	if f.Optional {
+		return "*" + f.Go
+	}
+	return f.Go
+}
+
+// RequestType uses pointers where nil must differ from a zero value: for
+// optional fields, and so that "required" accepts 0 and false.
+func (f Field) RequestType() string {
+	if f.Optional || f.Go != "string" {
+		return "*" + f.Go
+	}
+	return f.Go
+}
+
+// Binding returns the gin validation rules.
+func (f Field) Binding() string {
+	rule := "required"
+	if f.Optional {
+		rule = "omitempty"
+	}
+	if f.Rule != "" {
+		rule += "," + f.Rule
+	}
+	return rule
+}
+
+// FromRequest is the expression converting the request value to the model's.
+func (f Field) FromRequest() string {
+	if f.RequestType() != f.ModelType() {
+		return "*req." + f.Name
+	}
+	return "req." + f.Name
+}
+
+// names holds every spelling of a resource name.
+type names struct {
+	Type  string // OrderItem
+	Var   string // orderItem
+	Label string // order item
+	File  string // orderitem; no underscore, so never read as _test or _GOOS
+	Table string // order_items
+	Route string // order-items
+}
+
+func newNames(singular, plural string) names {
+	return names{
+		Type:  camel(singular),
+		Var:   lowerCamel(singular),
+		Label: strings.ReplaceAll(singular, "_", " "),
+		File:  strings.ReplaceAll(singular, "_", ""),
+		Table: plural,
+		Route: strings.ReplaceAll(plural, "_", "-"),
+	}
+}
+
+type resource struct {
+	names
+	Module string
+	Fields []Field
+}
+
+// Refs returns the fields that point to another resource.
+func (r resource) Refs() []Field {
+	var refs []Field
+	for _, f := range r.Fields {
+		if f.Ref != nil {
+			refs = append(refs, f)
+		}
+	}
+	return refs
+}
+
+func parseName(name string) (names, error) {
 	if !identifier.MatchString(name) || len(name) > 40 {
-		return resource{}, fmt.Errorf("nama resource %q nggak valid: pakai snake_case, maksimal 40 huruf", name)
+		return names{}, fmt.Errorf("nama resource %q nggak valid: pakai huruf kecil, angka, dan _ (contoh: order_items), maksimal 40 huruf", name)
 	}
 	singular, plural := inflect(name)
 	if reservedResources[singular] {
-		return resource{}, fmt.Errorf("nama resource %q udah dipakai template", name)
+		return names{}, fmt.Errorf("nama resource %q udah dipakai template", name)
 	}
+	return newNames(singular, plural), nil
+}
+
+// parseFields parses specs of the form name:type[?], or
+// name:ref[?]=target[:restrict|cascade|setnull] for relations.
+func parseFields(table string, specs []string, targets map[string]names) ([]Field, error) {
 	if len(specs) == 0 {
-		return resource{}, errors.New("minimal satu field, contoh: name:string")
+		return nil, errors.New("minimal satu field, contoh: name:string")
 	}
-
-	first, rest, _ := strings.Cut(singular, "_")
-	res := resource{
-		Module: module,
-		Type:   camel(singular),
-		Var:    first + camel(rest),
-		Label:  strings.ReplaceAll(singular, "_", " "),
-		File:   strings.ReplaceAll(singular, "_", ""),
-		Table:  plural,
-		Route:  strings.ReplaceAll(plural, "_", "-"),
-	}
-
+	var fields []Field
 	seen := map[string]bool{}
 	for _, spec := range specs {
-		column, typ, _ := strings.Cut(spec, ":")
-		ft, ok := fieldTypes[typ]
-		if !ok {
-			return resource{}, fmt.Errorf("field %q: tipe harus string, text, int, float, atau bool (contoh: price:int)", spec)
+		f, err := parseField(table, spec, targets)
+		if err != nil {
+			return nil, err
 		}
-		if !identifier.MatchString(column) || len(column) > 64 {
-			return resource{}, fmt.Errorf("nama field %q nggak valid: pakai snake_case", column)
+		if seen[f.Name] {
+			return nil, fmt.Errorf("field %q dobel", f.Column)
 		}
-		if reservedFields[column] {
-			return resource{}, fmt.Errorf("field %q udah dibikin otomatis", column)
-		}
-		goName := camel(column)
-		if seen[goName] {
-			return resource{}, fmt.Errorf("field %q dobel", column)
-		}
-		seen[goName] = true
-		res.Fields = append(res.Fields, field{Column: column, Name: goName, fieldType: ft})
+		seen[f.Name] = true
+		fields = append(fields, f)
 	}
-	return res, nil
+	return fields, nil
+}
+
+func parseField(table, spec string, targets map[string]names) (Field, error) {
+	column, typ, _ := strings.Cut(spec, ":")
+	typ, target, hasTarget := strings.Cut(typ, "=")
+	typ, optional := strings.CutSuffix(typ, "?")
+
+	if !identifier.MatchString(column) || len(column) > maxMySQLIdentifier {
+		return Field{}, fmt.Errorf("nama field %q nggak valid: pakai huruf kecil, angka, dan _ (contoh: unit_price)", column)
+	}
+	if reservedFields[column] {
+		return Field{}, fmt.Errorf("field %q udah dibikin otomatis", column)
+	}
+	ft, ok := fieldTypes[typ]
+	if !ok {
+		return Field{}, fmt.Errorf("field %q: tipe harus string, text, int, float, bool, atau ref (contoh: price:int)", spec)
+	}
+	f := Field{Column: column, Name: camel(column), Type: typ, Optional: optional, fieldType: ft}
+	if typ != refType {
+		if hasTarget {
+			return Field{}, fmt.Errorf("field %q: tanda = cuma buat tipe ref", spec)
+		}
+		return f, nil
+	}
+
+	target, rule, hasRule := strings.Cut(target, ":")
+	if !hasRule {
+		rule = "restrict"
+	}
+	onDelete, ok := onDeleteRules[rule]
+	if !ok {
+		return Field{}, fmt.Errorf("field %q: aturan hapus harus restrict, cascade, atau setnull", spec)
+	}
+	if rule == "setnull" && !optional {
+		return Field{}, fmt.Errorf("field %q: setnull cuma bisa buat field opsional (pakai ref?)", spec)
+	}
+	_, plural := inflect(target)
+	to, ok := targets[plural]
+	if !ok {
+		return Field{}, fmt.Errorf("field %q: resource %q belum ada, bikin dulu (contoh: category:ref=categories)", spec, target)
+	}
+
+	base := strings.TrimSuffix(column, "_id")
+	f.Column = base + "_id"
+	f.Name = camel(f.Column)
+	if reservedFields[f.Column] {
+		return Field{}, fmt.Errorf("field %q udah dibikin otomatis", f.Column)
+	}
+	if len("idx_"+table+"_"+f.Column) > maxMySQLIdentifier {
+		return Field{}, fmt.Errorf("nama field %q kepanjangan buat relasi", column)
+	}
+	f.Ref = &Ref{Target: to, OnDelete: onDelete, Repo: lowerCamel(base) + "Repo"}
+	return f, nil
 }
 
 // inflect accepts a singular or plural English noun and returns both forms.
@@ -108,7 +229,9 @@ func inflect(name string) (singular, plural string) {
 	switch {
 	case hasAny("ies") && len(name) > 4:
 		return strings.TrimSuffix(name, "ies") + "y", name
-	case hasAny("sses", "xes", "ches", "shes", "tuses"):
+	case hasAny("ouses", "auses"):
+		return strings.TrimSuffix(name, "s"), name
+	case hasAny("sses", "xes", "ches", "shes", "uses"):
 		return strings.TrimSuffix(name, "es"), name
 	case hasAny("ss", "x", "ch", "sh", "us"):
 		return name, name + "es"
@@ -135,6 +258,11 @@ func camel(snake string) string {
 		}
 	}
 	return b.String()
+}
+
+func lowerCamel(snake string) string {
+	first, rest, _ := strings.Cut(snake, "_")
+	return first + camel(rest)
 }
 
 func (r resource) columns(format string) string {

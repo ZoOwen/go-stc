@@ -7,12 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/go-sql-driver/mysql"
-
 	"github.com/zoowen/go-stc/internal/model"
 )
-
-const mysqlDuplicateEntry = 1062
 
 type UserRepository interface {
 	// Create inserts the user and fills in its ID and timestamps.
@@ -38,8 +34,7 @@ func (r *userRepository) Create(ctx context.Context, user *model.User) error {
 		user.Name, user.Email, user.Password, now, now,
 	)
 	if err != nil {
-		var myErr *mysql.MySQLError
-		if errors.As(err, &myErr) && myErr.Number == mysqlDuplicateEntry {
+		if isMySQLError(err, mysqlDuplicateEntry) {
 			return ErrDuplicate
 		}
 		return fmt.Errorf("insert user: %w", err)

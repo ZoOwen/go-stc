@@ -21,17 +21,25 @@ type {{.Type}}Service interface {
 
 type {{.Var}}Service struct {
 	repo repository.{{.Type}}Repository
+{{- range .Refs}}
+	{{.Ref.Repo}} repository.{{.Ref.Target.Type}}Repository
+{{- end}}
 }
 
-func New{{.Type}}Service(repo repository.{{.Type}}Repository) {{.Type}}Service {
-	return &{{.Var}}Service{repo: repo}
+func New{{.Type}}Service(repo repository.{{.Type}}Repository{{range .Refs}}, {{.Ref.Repo}} repository.{{.Ref.Target.Type}}Repository{{end}}) {{.Type}}Service {
+	return &{{.Var}}Service{repo: repo{{range .Refs}}, {{.Ref.Repo}}: {{.Ref.Repo}}{{end}}}
 }
 
 func (s *{{.Var}}Service) Create(ctx context.Context, userID int64, req model.{{.Type}}Request) (*model.{{.Type}}, error) {
+{{- if .Refs}}
+	if err := s.checkRefs(ctx, userID, req); err != nil {
+		return nil, err
+	}
+{{- end}}
 	item := &model.{{.Type}}{
 		UserID: userID,
 {{- range .Fields}}
-		{{.Name}}: {{if .Pointer}}*{{end}}req.{{.Name}},
+		{{.Name}}: {{.FromRequest}},
 {{- end}}
 	}
 	if err := s.repo.Create(ctx, item); err != nil {
@@ -57,8 +65,13 @@ func (s *{{.Var}}Service) Update(ctx context.Context, userID, id int64, req mode
 	if err != nil {
 		return nil, err
 	}
+{{- if .Refs}}
+	if err := s.checkRefs(ctx, userID, req); err != nil {
+		return nil, err
+	}
+{{- end}}
 {{- range .Fields}}
-	item.{{.Name}} = {{if .Pointer}}*{{end}}req.{{.Name}}
+	item.{{.Name}} = {{.FromRequest}}
 {{- end}}
 	err = s.repo.Update(ctx, item)
 	if errors.Is(err, repository.ErrNotFound) {
@@ -75,5 +88,26 @@ func (s *{{.Var}}Service) Delete(ctx context.Context, userID, id int64) error {
 	if errors.Is(err, repository.ErrNotFound) {
 		return Err{{.Type}}NotFound
 	}
+	if errors.Is(err, repository.ErrInUse) {
+		return fmt.Errorf("{{.Label}} %w", ErrInUse)
+	}
 	return err
 }
+{{- if .Refs}}
+
+// checkRefs makes sure every referenced item exists and belongs to the user.
+func (s *{{.Var}}Service) checkRefs(ctx context.Context, userID int64, req model.{{.Type}}Request) error {
+{{- range .Refs}}
+	if req.{{.Name}} != nil {
+		_, err := s.{{.Ref.Repo}}.FindByID(ctx, userID, *req.{{.Name}})
+		if errors.Is(err, repository.ErrNotFound) {
+			return &FieldError{Field: "{{.Column}}", Message: "{{.Ref.Target.Label}} not found"}
+		}
+		if err != nil {
+			return err
+		}
+	}
+{{- end}}
+	return nil
+}
+{{- end}}
