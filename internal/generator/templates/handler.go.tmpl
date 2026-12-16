@@ -1,0 +1,88 @@
+package handler
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"{{.Module}}/internal/middleware"
+	"{{.Module}}/internal/model"
+	"{{.Module}}/internal/service"
+	"{{.Module}}/pkg/response"
+)
+
+type {{.Type}}Handler struct {
+	svc service.{{.Type}}Service
+}
+
+func New{{.Type}}Handler(svc service.{{.Type}}Service) *{{.Type}}Handler {
+	return &{{.Type}}Handler{svc: svc}
+}
+
+func (h *{{.Type}}Handler) Create(c *gin.Context) {
+	var req model.{{.Type}}Request
+	if !bindJSON(c, &req) {
+		return
+	}
+	item, err := h.svc.Create(c.Request.Context(), middleware.UserID(c), req)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	response.OK(c, http.StatusCreated, "{{.Label}} created", item)
+}
+
+func (h *{{.Type}}Handler) Get(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	item, err := h.svc.Get(c.Request.Context(), middleware.UserID(c), id)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	response.OK(c, http.StatusOK, "", item)
+}
+
+func (h *{{.Type}}Handler) List(c *gin.Context) {
+	limit, offset, ok := pagination(c)
+	if !ok {
+		return
+	}
+	items, err := h.svc.List(c.Request.Context(), middleware.UserID(c), limit, offset)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	response.OK(c, http.StatusOK, "", items)
+}
+
+func (h *{{.Type}}Handler) Update(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	var req model.{{.Type}}Request
+	if !bindJSON(c, &req) {
+		return
+	}
+	item, err := h.svc.Update(c.Request.Context(), middleware.UserID(c), id, req)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	response.OK(c, http.StatusOK, "{{.Label}} updated", item)
+}
+
+func (h *{{.Type}}Handler) Delete(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	if err := h.svc.Delete(c.Request.Context(), middleware.UserID(c), id); err != nil {
+		writeError(c, err)
+		return
+	}
+	response.OK(c, http.StatusOK, "{{.Label}} deleted", nil)
+}

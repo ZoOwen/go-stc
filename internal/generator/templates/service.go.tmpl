@@ -1,0 +1,79 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"{{.Module}}/internal/model"
+	"{{.Module}}/internal/repository"
+)
+
+var Err{{.Type}}NotFound = fmt.Errorf("{{.Label}} %w", ErrNotFound)
+
+type {{.Type}}Service interface {
+	Create(ctx context.Context, userID int64, req model.{{.Type}}Request) (*model.{{.Type}}, error)
+	Get(ctx context.Context, userID, id int64) (*model.{{.Type}}, error)
+	List(ctx context.Context, userID int64, limit, offset int) ([]model.{{.Type}}, error)
+	Update(ctx context.Context, userID, id int64, req model.{{.Type}}Request) (*model.{{.Type}}, error)
+	Delete(ctx context.Context, userID, id int64) error
+}
+
+type {{.Var}}Service struct {
+	repo repository.{{.Type}}Repository
+}
+
+func New{{.Type}}Service(repo repository.{{.Type}}Repository) {{.Type}}Service {
+	return &{{.Var}}Service{repo: repo}
+}
+
+func (s *{{.Var}}Service) Create(ctx context.Context, userID int64, req model.{{.Type}}Request) (*model.{{.Type}}, error) {
+	item := &model.{{.Type}}{
+		UserID: userID,
+{{- range .Fields}}
+		{{.Name}}: {{if .Pointer}}*{{end}}req.{{.Name}},
+{{- end}}
+	}
+	if err := s.repo.Create(ctx, item); err != nil {
+		return nil, err
+	}
+	return item, nil
+}
+
+func (s *{{.Var}}Service) Get(ctx context.Context, userID, id int64) (*model.{{.Type}}, error) {
+	item, err := s.repo.FindByID(ctx, userID, id)
+	if errors.Is(err, repository.ErrNotFound) {
+		return nil, Err{{.Type}}NotFound
+	}
+	return item, err
+}
+
+func (s *{{.Var}}Service) List(ctx context.Context, userID int64, limit, offset int) ([]model.{{.Type}}, error) {
+	return s.repo.List(ctx, userID, limit, offset)
+}
+
+func (s *{{.Var}}Service) Update(ctx context.Context, userID, id int64, req model.{{.Type}}Request) (*model.{{.Type}}, error) {
+	item, err := s.Get(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+{{- range .Fields}}
+	item.{{.Name}} = {{if .Pointer}}*{{end}}req.{{.Name}}
+{{- end}}
+	err = s.repo.Update(ctx, item)
+	if errors.Is(err, repository.ErrNotFound) {
+		return nil, Err{{.Type}}NotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return item, nil
+}
+
+func (s *{{.Var}}Service) Delete(ctx context.Context, userID, id int64) error {
+	err := s.repo.Delete(ctx, userID, id)
+	if errors.Is(err, repository.ErrNotFound) {
+		return Err{{.Type}}NotFound
+	}
+	return err
+}

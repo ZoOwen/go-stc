@@ -21,7 +21,7 @@ func writeError(c *gin.Context, err error) {
 		response.Error(c, http.StatusUnauthorized, err.Error(), nil)
 	case errors.Is(err, service.ErrEmailTaken):
 		response.Error(c, http.StatusConflict, err.Error(), nil)
-	case errors.Is(err, service.ErrUserNotFound):
+	case errors.Is(err, service.ErrNotFound):
 		response.Error(c, http.StatusNotFound, err.Error(), nil)
 	default:
 		log.Printf("%s %s: %v", c.Request.Method, c.FullPath(), err)

@@ -27,6 +27,7 @@ func New(cfg config.Config, db *sql.DB) (*gin.Engine, error) {
 	healthHandler := handler.NewHealthHandler(db)
 	authHandler := handler.NewAuthHandler(service.NewAuthService(userRepo, tokens))
 	userHandler := handler.NewUserHandler(service.NewUserService(userRepo))
+	// go-stc:handlers (jangan dihapus, dipakai "go-stc crud")
 
 	r := gin.New()
 	// No reverse proxy is assumed, so X-Forwarded-For is not trusted.
@@ -50,6 +51,8 @@ func New(cfg config.Config, db *sql.DB) (*gin.Engine, error) {
 
 	protected := v1.Group("", middleware.Auth(tokens))
 	protected.GET("/users/me", userHandler.Me)
+
+	// go-stc:routes (jangan dihapus, dipakai "go-stc crud")
 
 	return r, nil
 }

@@ -1,0 +1,110 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"{{.Module}}/internal/model"
+)
+
+// {{.Type}}Repository only reads and changes rows owned by the given user.
+type {{.Type}}Repository interface {
+	// Create inserts the item and fills in its ID and timestamps.
+	Create(ctx context.Context, item *model.{{.Type}}) error
+	FindByID(ctx context.Context, userID, id int64) (*model.{{.Type}}, error)
+	List(ctx context.Context, userID int64, limit, offset int) ([]model.{{.Type}}, error)
+	// Update saves the item and refreshes its UpdatedAt.
+	Update(ctx context.Context, item *model.{{.Type}}) error
+	Delete(ctx context.Context, userID, id int64) error
+}
+
+type {{.Var}}Repository struct {
+	db *sql.DB
+}
+
+func New{{.Type}}Repository(db *sql.DB) {{.Type}}Repository {
+	return &{{.Var}}Repository{db: db}
+}
+
+func (r *{{.Var}}Repository) Create(ctx context.Context, item *model.{{.Type}}) error {
+	now := time.Now().UTC().Truncate(time.Second)
+	res, err := r.db.ExecContext(ctx,
+		"INSERT INTO `{{.Table}}` (`user_id`, {{.ColumnList}}, `created_at`, `updated_at`) VALUES (?, {{.Placeholders}}, ?, ?)",
+		item.UserID, {{range .Fields}}item.{{.Name}}, {{end}}now, now,
+	)
+	if err != nil {
+		return fmt.Errorf("insert {{.Label}}: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("insert {{.Label}} id: %w", err)
+	}
+	item.ID, item.CreatedAt, item.UpdatedAt = id, now, now
+	return nil
+}
+
+func (r *{{.Var}}Repository) FindByID(ctx context.Context, userID, id int64) (*model.{{.Type}}, error) {
+	var item model.{{.Type}}
+	err := r.db.QueryRowContext(ctx,
+		"SELECT `id`, `user_id`, {{.ColumnList}}, `created_at`, `updated_at` FROM `{{.Table}}` WHERE `id` = ? AND `user_id` = ?",
+		id, userID,
+	).Scan(&item.ID, &item.UserID, {{range .Fields}}&item.{{.Name}}, {{end}}&item.CreatedAt, &item.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find {{.Label}}: %w", err)
+	}
+	return &item, nil
+}
+
+func (r *{{.Var}}Repository) List(ctx context.Context, userID int64, limit, offset int) ([]model.{{.Type}}, error) {
+	rows, err := r.db.QueryContext(ctx,
+		"SELECT `id`, `user_id`, {{.ColumnList}}, `created_at`, `updated_at` FROM `{{.Table}}` WHERE `user_id` = ? ORDER BY `id` DESC LIMIT ? OFFSET ?",
+		userID, limit, offset,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list {{.Label}}: %w", err)
+	}
+	defer rows.Close()
+
+	items := []model.{{.Type}}{}
+	for rows.Next() {
+		var item model.{{.Type}}
+		if err := rows.Scan(&item.ID, &item.UserID, {{range .Fields}}&item.{{.Name}}, {{end}}&item.CreatedAt, &item.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scan {{.Label}}: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list {{.Label}}: %w", err)
+	}
+	return items, nil
+}
+
+func (r *{{.Var}}Repository) Update(ctx context.Context, item *model.{{.Type}}) error {
+	now := time.Now().UTC().Truncate(time.Second)
+	res, err := r.db.ExecContext(ctx,
+		"UPDATE `{{.Table}}` SET {{.SetList}}, `updated_at` = ? WHERE `id` = ? AND `user_id` = ?",
+		{{range .Fields}}item.{{.Name}}, {{end}}now, item.ID, item.UserID,
+	)
+	if err != nil {
+		return fmt.Errorf("update {{.Label}}: %w", err)
+	}
+	if err := requireAffected(res); err != nil {
+		return err
+	}
+	item.UpdatedAt = now
+	return nil
+}
+
+func (r *{{.Var}}Repository) Delete(ctx context.Context, userID, id int64) error {
+	res, err := r.db.ExecContext(ctx, "DELETE FROM `{{.Table}}` WHERE `id` = ? AND `user_id` = ?", id, userID)
+	if err != nil {
+		return fmt.Errorf("delete {{.Label}}: %w", err)
+	}
+	return requireAffected(res)
+}

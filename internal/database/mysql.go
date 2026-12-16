@@ -20,6 +20,7 @@ func NewMySQL(cfg config.Config) (*sql.DB, error) {
 	mc.Passwd = cfg.DBPass
 	mc.DBName = cfg.DBName
 	mc.ParseTime = true
+	mc.ClientFoundRows = true // RowsAffected counts matched rows, even if unchanged
 	mc.Loc = time.UTC
 	mc.Params = map[string]string{"time_zone": "'+00:00'"}
 
