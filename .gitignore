@@ -1,0 +1,27 @@
+# Secret
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Build & test
+bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Log & dump database
+*.log
+*.sql.gz
+dump*.sql
+
+# Setting lokal
+.claude/settings.local.json
+CLAUDE.local.md
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+CLAUDE.md
