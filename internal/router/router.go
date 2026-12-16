@@ -35,7 +35,7 @@ func New(cfg config.Config, db *sql.DB) (*gin.Engine, error) {
 	}
 	r.Use(gin.Logger(), gin.CustomRecovery(func(c *gin.Context, _ any) {
 		response.Abort(c, http.StatusInternalServerError, "internal server error")
-	}), middleware.CORS())
+	}), middleware.CORS(cfg.CORSOrigins))
 	r.NoRoute(func(c *gin.Context) {
 		response.Error(c, http.StatusNotFound, "route not found", nil)
 	})
