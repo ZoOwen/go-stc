@@ -170,3 +170,9 @@ cd go-stc
 go test ./...
 go install ./cmd/go-stc
 ```
+
+## License
+
+Released under the [MIT License](LICENSE).
+
+The theme is a fan tribute to Warhammer 40,000. This project is not affiliated with or endorsed by Games Workshop.
