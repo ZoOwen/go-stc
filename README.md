@@ -136,6 +136,30 @@ All responses share one format:
 { "success": false, "message": "validation failed", "errors": { "name": "is required" } }
 ```
 
+## Project structure
+
+Each request goes through `handler → service → repository`:
+
+```text
+toko-api/
+├── cmd/api/              Entry point
+├── internal/
+│   ├── handler/          HTTP requests, responses and status codes
+│   ├── service/          Business logic
+│   ├── repository/       SQL queries
+│   ├── model/            Data and request structs, validation rules
+│   ├── router/           Routes and dependency wiring
+│   ├── middleware/       JWT authentication and CORS
+│   ├── config/           Environment variables
+│   └── database/         MySQL connection
+├── pkg/                  JWT and response helpers
+├── migrations/           SQL files that create the tables
+├── docker-compose.yml
+└── .env
+```
+
+A `products` resource lives in `product.go` inside `handler`, `service`, `repository` and `model`. The generated code is yours to edit. Keep the `go-stc:` comments in `router.go`, because `go-stc crud` uses them to register new routes.
+
 ## Configuration
 
 `go-stc new` writes a `.env` file with a random database password and JWT secret. It is ignored by Git.
@@ -159,6 +183,16 @@ During development you can recreate the database instead. **This deletes all of 
 docker compose down -v
 docker compose up -d --build
 ```
+
+## Limitations
+
+These are not supported yet:
+
+- Date and time fields
+- File uploads
+- Roles, such as admin, and data shared between users
+- Search, filtering and sorting
+- Changing or removing a generated resource; edit its files and write a new migration instead
 
 ## Development
 
