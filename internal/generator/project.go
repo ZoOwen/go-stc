@@ -23,7 +23,7 @@ var (
 // CheckName reports why a project name can't be used.
 func CheckName(name string) error {
 	if !projectName.MatchString(name) {
-		return fmt.Errorf("nama project %q nggak valid: pakai huruf kecil, angka, - atau _", name)
+		return fmt.Errorf("invalid project name %q: use lowercase letters, digits, - or _", name)
 	}
 	return nil
 }
@@ -31,7 +31,7 @@ func CheckName(name string) error {
 // CheckModule reports why a Go module path can't be used.
 func CheckModule(module string) error {
 	if !modulePath.MatchString(module) {
-		return fmt.Errorf("module %q nggak valid, contoh: github.com/user/toko-api", module)
+		return fmt.Errorf("invalid module %q, example: github.com/user/toko-api", module)
 	}
 	return nil
 }
@@ -51,7 +51,7 @@ func NewProject(dir, name, module string) error {
 	}
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("folder %s udah ada", dir)
+			return fmt.Errorf("folder %s already exists", dir)
 		}
 		return err
 	}

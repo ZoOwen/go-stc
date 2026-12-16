@@ -12,36 +12,39 @@ import (
 	"github.com/zoowen/go-stc/internal/generator"
 )
 
-var errInputClosed = errors.New("input berhenti, nggak ada file yang dibikin")
+var (
+	errInputClosed = errors.New("input closed, no files were created")
+	errDeclined    = errors.New("declined")
+)
 
 type option struct{ value, label string }
 
 var typeOptions = []option{
-	{"string", "string   teks pendek, maks 255 huruf"},
-	{"text", "text     teks panjang"},
-	{"int", "int      angka bulat"},
-	{"float", "float    angka desimal"},
-	{"bool", "bool     true / false"},
+	{"string", "string   short text, up to 255 characters"},
+	{"text", "text     long text"},
+	{"int", "int      whole number"},
+	{"float", "float    decimal number"},
+	{"bool", "bool     true or false"},
 }
 
 var onDeleteLabels = map[string]string{
-	"RESTRICT": "tolak hapus selama dipakai",
-	"CASCADE":  "ikut kehapus",
-	"SET NULL": "jadi kosong kalau dihapus",
+	"RESTRICT": "block deletion while in use",
+	"CASCADE":  "deleted together",
+	"SET NULL": "cleared on deletion",
 }
 
 // prompt asks questions until it gets valid answers.
 type prompt struct {
-	in  *bufio.Scanner
-	out io.Writer
+	ui
+	in *bufio.Scanner
 }
 
-func newPrompt(in io.Reader, out io.Writer) *prompt {
-	return &prompt{in: bufio.NewScanner(in), out: out}
+func newPrompt(in io.Reader, out ui) *prompt {
+	return &prompt{ui: out, in: bufio.NewScanner(in)}
 }
 
-func (p *prompt) printf(format string, args ...any) {
-	fmt.Fprintf(p.out, format, args...)
+func (p *prompt) reject(indent string, reason any) {
+	p.printf("%s%s\n", indent, p.paint(red, fmt.Sprintf("! %v", reason)))
 }
 
 func (p *prompt) ask(question string) (string, error) {
@@ -64,7 +67,7 @@ func (p *prompt) askValid(question, indent string, check func(string) error) (st
 			return "", err
 		}
 		if err := check(answer); err != nil {
-			p.printf("%s! %v\n", indent, err)
+			p.reject(indent, err)
 			continue
 		}
 		return answer, nil
@@ -78,12 +81,12 @@ func (p *prompt) confirm(question string) (bool, error) {
 			return false, err
 		}
 		switch strings.ToLower(answer) {
-		case "", "y", "ya", "yes":
+		case "", "y", "yes":
 			return true, nil
-		case "n", "no", "nggak", "tidak":
+		case "n", "no":
 			return false, nil
 		}
-		p.printf("  ! jawab y atau n\n")
+		p.reject("  ", "answer y or n")
 	}
 }
 
@@ -91,10 +94,10 @@ func (p *prompt) confirm(question string) (bool, error) {
 func (p *prompt) choose(title string, options []option) (string, error) {
 	p.printf("  %s:\n", title)
 	for i, o := range options {
-		p.printf("    %d) %s\n", i+1, o.label)
+		p.printf("    %s %s\n", p.paint(yellow, fmt.Sprintf("%d)", i+1)), o.label)
 	}
 	for {
-		answer, err := p.ask("  Pilih: ")
+		answer, err := p.ask("  Choose: ")
 		if err != nil {
 			return "", err
 		}
@@ -106,24 +109,24 @@ func (p *prompt) choose(title string, options []option) (string, error) {
 				return o.value, nil
 			}
 		}
-		p.printf("  ! pilih angka 1 sampai %d\n", len(options))
+		p.reject("  ", fmt.Sprintf("choose a number from 1 to %d", len(options)))
 	}
 }
 
 func (p *prompt) askProject(module string) (string, string, error) {
-	name, err := p.askValid("Nama project (contoh: toko-api): ", "  ", func(s string) error {
+	name, err := p.askValid("Project name (e.g. toko-api): ", "  ", func(s string) error {
 		if err := generator.CheckName(s); err != nil {
 			return err
 		}
 		if _, err := os.Stat(s); err == nil {
-			return fmt.Errorf("folder %s udah ada", s)
+			return fmt.Errorf("folder %s already exists", s)
 		}
 		return nil
 	})
 	if err != nil || module != "" {
 		return name, module, err
 	}
-	module, err = p.askValid(fmt.Sprintf("Module Go, contoh github.com/user/%s (Enter = %s): ", name, name), "  ", func(s string) error {
+	module, err = p.askValid(fmt.Sprintf("Go module, e.g. github.com/user/%s (Enter for %s): ", name, name), "  ", func(s string) error {
 		if s == "" {
 			return nil
 		}
@@ -133,8 +136,8 @@ func (p *prompt) askProject(module string) (string, string, error) {
 }
 
 // askCRUD returns the same name and field specs the one-line command takes.
-// ok is false when the user declines the summary.
-func (p *prompt) askCRUD(project *generator.Project, name string) (table string, specs []string, ok bool, err error) {
+// It fails with errDeclined when the user declines the summary.
+func (p *prompt) askCRUD(project *generator.Project, name string) (table string, specs []string, err error) {
 	check := func(s string) error {
 		t, err := project.CheckResource(s)
 		if err == nil {
@@ -145,24 +148,24 @@ func (p *prompt) askCRUD(project *generator.Project, name string) (table string,
 	if name != "" {
 		err = check(name)
 	} else {
-		_, err = p.askValid("Nama resource (contoh: products): ", "  ", check)
+		_, err = p.askValid("Resource name (e.g. products): ", "  ", check)
 	}
 	if err != nil {
-		return "", nil, false, err
+		return "", nil, err
 	}
 
 	for {
-		p.printf("\nField %d\n", len(specs)+1)
+		p.heading(fmt.Sprintf("Field %d", len(specs)+1))
 		spec, err := p.askField(project, table, specs)
 		if err != nil {
-			return "", nil, false, err
+			return "", nil, err
 		}
 		if spec == "" {
 			break
 		}
 		// A relation's final column name is only known once it is complete.
 		if _, err := project.ParseFields(table, append(specs[:len(specs):len(specs)], spec)); err != nil {
-			p.printf("  ! %v, ulangi field ini\n", err)
+			p.reject("  ", fmt.Sprintf("%v, please enter this field again", err))
 			continue
 		}
 		specs = append(specs, spec)
@@ -170,28 +173,31 @@ func (p *prompt) askCRUD(project *generator.Project, name string) (table string,
 
 	fields, err := project.ParseFields(table, specs)
 	if err != nil {
-		return "", nil, false, err
+		return "", nil, err
 	}
 	p.printSummary(table, fields)
-	ok, err = p.confirm("\nBikin sekarang?")
-	return table, specs, ok, err
+	ok, err := p.confirm("\nCreate now?")
+	if err == nil && !ok {
+		err = errDeclined
+	}
+	return table, specs, err
 }
 
 // askField returns "" when the user has no more fields to add.
 func (p *prompt) askField(project *generator.Project, table string, specs []string) (string, error) {
-	question := "  Nama (Enter kalau udah selesai): "
+	question := "  Name (press Enter to finish): "
 	if len(specs) == 0 {
-		question = "  Nama (contoh: name): "
+		question = "  Name (e.g. name): "
 	}
 	name, err := p.askValid(question, "  ", func(s string) error {
 		if s == "" {
 			if len(specs) == 0 {
-				return errors.New("minimal satu field")
+				return errors.New("at least one field is required")
 			}
 			return nil
 		}
 		if strings.Contains(s, ":") {
-			return errors.New("cukup namanya aja, tipe ditanya setelah ini")
+			return errors.New("enter the name only, the type comes next")
 		}
 		_, err := project.ParseFields(table, append(specs[:len(specs):len(specs)], s+":string"))
 		return err
@@ -203,9 +209,9 @@ func (p *prompt) askField(project *generator.Project, table string, specs []stri
 	types := typeOptions
 	targets := project.Resources()
 	if len(targets) > 0 {
-		types = append(types[:len(types):len(types)], option{"ref", "relasi   nyambung ke resource lain"})
+		types = append(types[:len(types):len(types)], option{"ref", "relation to another resource"})
 	}
-	typ, err := p.choose("Tipe", types)
+	typ, err := p.choose("Type", types)
 	if err != nil {
 		return "", err
 	}
@@ -216,12 +222,12 @@ func (p *prompt) askField(project *generator.Project, table string, specs []stri
 		for i, t := range targets {
 			options[i] = option{t, t}
 		}
-		if target, err = p.choose("Nyambung ke", options); err != nil {
+		if target, err = p.choose("Related to", options); err != nil {
 			return "", err
 		}
 	}
 
-	required, err := p.confirm("  Wajib diisi?")
+	required, err := p.confirm("  Required?")
 	if err != nil {
 		return "", err
 	}
@@ -234,13 +240,13 @@ func (p *prompt) askField(project *generator.Project, table string, specs []stri
 	}
 
 	rules := []option{
-		{"restrict", "tolak, selama masih dipakai " + table},
-		{"cascade", "hapus juga data " + table + " yang nyambung"},
+		{"restrict", "block it while " + table + " still use it"},
+		{"cascade", "delete the related " + table + " too"},
 	}
 	if !required {
-		rules = append(rules, option{"setnull", "kosongin " + name + " di " + table})
+		rules = append(rules, option{"setnull", "clear " + name + " on the related " + table})
 	}
-	rule, err := p.choose("Kalau data "+target+" dihapus", rules)
+	rule, err := p.choose("When one of "+target+" is deleted", rules)
 	if err != nil {
 		return "", err
 	}
@@ -252,16 +258,16 @@ func (p *prompt) printSummary(table string, fields []generator.Field) {
 	for _, f := range fields {
 		width = max(width, len(f.Column))
 	}
-	p.printf("\nRingkasan: %s\n", table)
+	p.heading("Summary: " + table)
 	for _, f := range fields {
-		need, typ, extra := "wajib", f.Type, ""
+		need, typ, extra := "required", f.Type, ""
 		if f.Optional {
-			need = "opsional"
+			need = "optional"
 		}
 		if f.Ref != nil {
-			typ = "relasi"
-			extra = fmt.Sprintf("ke %s, %s", f.Ref.Target.Table, onDeleteLabels[f.Ref.OnDelete])
+			typ = "relation"
+			extra = fmt.Sprintf("to %s, %s", f.Ref.Target.Table, onDeleteLabels[f.Ref.OnDelete])
 		}
-		p.printf("%s\n", strings.TrimRight(fmt.Sprintf("  %-*s  %-6s  %-8s  %s", width, f.Column, typ, need, extra), " "))
+		p.printf("%s\n", strings.TrimRight(fmt.Sprintf("  %-*s  %-8s  %-8s  %s", width, f.Column, typ, need, extra), " "))
 	}
 }

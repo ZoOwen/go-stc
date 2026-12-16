@@ -132,11 +132,11 @@ func (r resource) Refs() []Field {
 
 func parseName(name string) (names, error) {
 	if !identifier.MatchString(name) || len(name) > 40 {
-		return names{}, fmt.Errorf("nama resource %q nggak valid: pakai huruf kecil, angka, dan _ (contoh: order_items), maksimal 40 huruf", name)
+		return names{}, fmt.Errorf("invalid resource name %q: use lowercase letters, digits and _ (e.g. order_items), up to 40 characters", name)
 	}
 	singular, plural := inflect(name)
 	if reservedResources[singular] {
-		return names{}, fmt.Errorf("nama resource %q udah dipakai template", name)
+		return names{}, fmt.Errorf("resource name %q is reserved by the template", name)
 	}
 	return newNames(singular, plural), nil
 }
@@ -145,7 +145,7 @@ func parseName(name string) (names, error) {
 // name:ref[?]=target[:restrict|cascade|setnull] for relations.
 func parseFields(table string, specs []string, targets map[string]names) ([]Field, error) {
 	if len(specs) == 0 {
-		return nil, errors.New("minimal satu field, contoh: name:string")
+		return nil, errors.New("at least one field is required, e.g. name:string")
 	}
 	var fields []Field
 	seen := map[string]bool{}
@@ -155,7 +155,7 @@ func parseFields(table string, specs []string, targets map[string]names) ([]Fiel
 			return nil, err
 		}
 		if seen[f.Name] {
-			return nil, fmt.Errorf("field %q dobel", f.Column)
+			return nil, fmt.Errorf("duplicate field %q", f.Column)
 		}
 		seen[f.Name] = true
 		fields = append(fields, f)
@@ -169,19 +169,19 @@ func parseField(table, spec string, targets map[string]names) (Field, error) {
 	typ, optional := strings.CutSuffix(typ, "?")
 
 	if !identifier.MatchString(column) || len(column) > maxMySQLIdentifier {
-		return Field{}, fmt.Errorf("nama field %q nggak valid: pakai huruf kecil, angka, dan _ (contoh: unit_price)", column)
+		return Field{}, fmt.Errorf("invalid field name %q: use lowercase letters, digits and _ (e.g. unit_price)", column)
 	}
 	if reservedFields[column] {
-		return Field{}, fmt.Errorf("field %q udah dibikin otomatis", column)
+		return Field{}, fmt.Errorf("field %q is created automatically", column)
 	}
 	ft, ok := fieldTypes[typ]
 	if !ok {
-		return Field{}, fmt.Errorf("field %q: tipe harus string, text, int, float, bool, atau ref (contoh: price:int)", spec)
+		return Field{}, fmt.Errorf("field %q: type must be string, text, int, float, bool or ref (e.g. price:int)", spec)
 	}
 	f := Field{Column: column, Name: camel(column), Type: typ, Optional: optional, fieldType: ft}
 	if typ != refType {
 		if hasTarget {
-			return Field{}, fmt.Errorf("field %q: tanda = cuma buat tipe ref", spec)
+			return Field{}, fmt.Errorf("field %q: = is only valid for type ref", spec)
 		}
 		return f, nil
 	}
@@ -192,25 +192,25 @@ func parseField(table, spec string, targets map[string]names) (Field, error) {
 	}
 	onDelete, ok := onDeleteRules[rule]
 	if !ok {
-		return Field{}, fmt.Errorf("field %q: aturan hapus harus restrict, cascade, atau setnull", spec)
+		return Field{}, fmt.Errorf("field %q: delete rule must be restrict, cascade or setnull", spec)
 	}
 	if rule == "setnull" && !optional {
-		return Field{}, fmt.Errorf("field %q: setnull cuma bisa buat field opsional (pakai ref?)", spec)
+		return Field{}, fmt.Errorf("field %q: setnull requires an optional field (use ref?)", spec)
 	}
 	_, plural := inflect(target)
 	to, ok := targets[plural]
 	if !ok {
-		return Field{}, fmt.Errorf("field %q: resource %q belum ada, bikin dulu (contoh: category:ref=categories)", spec, target)
+		return Field{}, fmt.Errorf("field %q: resource %q does not exist yet, create it first (e.g. category:ref=categories)", spec, target)
 	}
 
 	base := strings.TrimSuffix(column, "_id")
 	f.Column = base + "_id"
 	f.Name = camel(f.Column)
 	if reservedFields[f.Column] {
-		return Field{}, fmt.Errorf("field %q udah dibikin otomatis", f.Column)
+		return Field{}, fmt.Errorf("field %q is created automatically", f.Column)
 	}
 	if len("idx_"+table+"_"+f.Column) > maxMySQLIdentifier {
-		return Field{}, fmt.Errorf("nama field %q kepanjangan buat relasi", column)
+		return Field{}, fmt.Errorf("field name %q is too long for a relation", column)
 	}
 	f.Ref = &Ref{Target: to, OnDelete: onDelete, Repo: lowerCamel(base) + "Repo"}
 	return f, nil

@@ -23,11 +23,11 @@ func openProject(t *testing.T) *generator.Project {
 	return p
 }
 
-func askCRUD(p *generator.Project, lines ...string) (string, []string, bool, string, error) {
+func askCRUD(p *generator.Project, lines ...string) (string, []string, string, error) {
 	var out strings.Builder
 	in := strings.NewReader(strings.Join(lines, "\n") + "\n")
-	table, specs, ok, err := newPrompt(in, &out).askCRUD(p, "")
-	return table, specs, ok, out.String(), err
+	table, specs, err := newPrompt(in, ui{out: &out}).askCRUD(p, "")
+	return table, specs, out.String(), err
 }
 
 func TestAskCRUD(t *testing.T) {
@@ -36,22 +36,22 @@ func TestAskCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	table, specs, ok, out, err := askCRUD(p,
-		"Produk Baru", "categories", "product", // invalid, taken, valid
+	table, specs, out, err := askCRUD(p,
+		"New Product", "categories", "product", // invalid, taken, valid
 		"", "name", "9", "1", "", // a field is needed; bad choice, then string, required by default
 		"name", "stock", "int", "n", // duplicate, then type by name, optional
 		"category", "6", "1", "y", "1", // required relation, restrict
 		"backup_category", "6", "1", "n", "3", // optional relation, set null
 		"", "y",
 	)
-	if err != nil || !ok {
-		t.Fatalf("ok = %v, err = %v\n%s", ok, err, out)
+	if err != nil {
+		t.Fatalf("err = %v\n%s", err, out)
 	}
 	want := []string{"name:string", "stock:int?", "category:ref=categories:restrict", "backup_category:ref?=categories:setnull"}
 	if table != "products" || !slices.Equal(specs, want) {
 		t.Errorf("got %s %q\nwant products %q", table, specs, want)
 	}
-	for _, s := range []string{"category_id", "ke categories, tolak hapus selama dipakai", "opsional"} {
+	for _, s := range []string{"category_id", "to categories, block deletion while in use", "optional"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output misses %q:\n%s", s, out)
 		}
@@ -62,25 +62,25 @@ func TestAskCRUD(t *testing.T) {
 }
 
 func TestAskCRUDWithoutOtherResources(t *testing.T) {
-	_, _, ok, out, err := askCRUD(openProject(t), "notes", "body", "2", "y", "", "n")
-	if err != nil || ok {
-		t.Errorf("ok = %v, err = %v; want declined", ok, err)
+	_, _, out, err := askCRUD(openProject(t), "notes", "body", "2", "y", "", "n")
+	if !errors.Is(err, errDeclined) {
+		t.Errorf("err = %v, want errDeclined", err)
 	}
-	if strings.Contains(out, "relasi") {
+	if strings.Contains(out, "relation") {
 		t.Error("relation offered without any target")
 	}
 }
 
 func TestAskCRUDInputClosed(t *testing.T) {
-	if _, _, _, _, err := askCRUD(openProject(t), "notes", "body"); !errors.Is(err, errInputClosed) {
+	if _, _, _, err := askCRUD(openProject(t), "notes", "body"); !errors.Is(err, errInputClosed) {
 		t.Errorf("err = %v, want errInputClosed", err)
 	}
 }
 
 func TestAskProject(t *testing.T) {
 	t.Chdir(t.TempDir())
-	in := strings.NewReader("Toko API\ntoko-api\nbukan module\ngithub.com/user/toko-api\n")
-	name, module, err := newPrompt(in, &strings.Builder{}).askProject("")
+	in := strings.NewReader("Toko API\ntoko-api\nnot a module\ngithub.com/user/toko-api\n")
+	name, module, err := newPrompt(in, ui{out: &strings.Builder{}}).askProject("")
 	if err != nil || name != "toko-api" || module != "github.com/user/toko-api" {
 		t.Errorf("got %q, %q, %v", name, module, err)
 	}

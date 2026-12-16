@@ -2,9 +2,9 @@ services:
   db:
     image: mysql:8.4
     environment:
-      MYSQL_DATABASE: ${DB_NAME:?DB_NAME wajib diisi di .env}
-      MYSQL_USER: ${DB_USER:?DB_USER wajib diisi di .env}
-      MYSQL_PASSWORD: ${DB_PASS:?DB_PASS wajib diisi di .env}
+      MYSQL_DATABASE: ${DB_NAME:?DB_NAME must be set in .env}
+      MYSQL_USER: ${DB_USER:?DB_USER must be set in .env}
+      MYSQL_PASSWORD: ${DB_PASS:?DB_PASS must be set in .env}
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
     ports:
       - "127.0.0.1:${DB_PORT:-3306}:3306"
@@ -12,7 +12,7 @@ services:
       - db_data:/var/lib/mysql
       - ./migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      # Lewat TCP, supaya server sementara saat init tidak dianggap sehat.
+      # Over TCP, so the temporary server used during init is not seen as healthy.
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 5s
       timeout: 5s
@@ -30,7 +30,7 @@ services:
       DB_USER: ${DB_USER}
       DB_PASS: ${DB_PASS}
       DB_NAME: ${DB_NAME}
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET wajib diisi di .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       JWT_TTL_HOURS: ${JWT_TTL_HOURS:-24}
     ports:
       - "${APP_PORT:-8080}:8080"
