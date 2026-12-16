@@ -45,6 +45,8 @@ cd toko-api        # the project name you entered
 go-stc crud
 ```
 
+![go-stc crud asking for the fields of a products resource](docs/demo.png)
+
 Start the API and MySQL:
 
 ```bash
